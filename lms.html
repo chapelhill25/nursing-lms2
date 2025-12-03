@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Nursing Home LMS - Visual Editor with Media Preview</title>
+<style>
+body { font-family: Arial, sans-serif; margin:0; padding:0; background:#f0f2f5; }
+header { background:#2c3e50; color:white; padding:10px 20px; display:flex; justify-content:space-between; align-items:center; }
+header h1 { margin:0; font-size:22px; }
+nav a { color:white; margin:0 10px; text-decoration:none; font-weight:bold; }
+nav a:hover { text-decoration:underline; }
+#content { padding:20px; }
+section { background:white; padding:15px; margin-bottom:20px; border-radius:5px; box-shadow:0 0 5px rgba(0,0,0,0.1); }
+input,textarea,select,button { display:block; margin:10px 0; padding:8px; width:300px; max-width:100%; }
+.completed { text-decoration:line-through;color:green; }
+video,embed { max-width:100%; margin:10px 0; }
+table { width:100%; border-collapse: collapse; margin-top:10px; }
+th,td { border:1px solid #ccc; padding:8px; text-align:left; }
+button { cursor:pointer; }
+.progress-bar { background:#ddd; border-radius:5px; overflow:hidden; width:300px; max-width:100%; height:15px; margin-bottom:5px; }
+.progress-bar-fill { height:100%; background:#4caf50; }
+.quiz-question { margin-top:10px; border:1px solid #ccc; padding:10px; border-radius:5px; }
+.quiz-options label { display:block; margin:5px 0; }
+.correct-answer { color:green; font-weight:bold; }
+.media-preview { margin:10px 0; }
+.drag-drop { border:2px dashed #ccc; padding:20px; text-align:center; margin:10px 0; cursor:pointer; }
+.drag-drop.dragover { background:#e0e0e0; }
+</style>
+</head>
+<body>
+
+<header>
+<h1>Nursing Home LMS</h1>
+<nav id="nav" style="display:none;">
+<a href="#" id="home-tab">Home</a>
+<a href="#" id="admin-tab">Admin</a>
+<a href="#" id="progress-tab">Progress</a>
+<a href="#" id="logout-btn">Logout</a>
+</nav>
+</header>
+
+<div id="login-section">
+<section>
+<h2>Login / Register</h2>
+<input type="text" id="username-input" placeholder="Username">
+<input type="password" id="password-input" placeholder="Password">
+<button id="login-btn">Login / Register</button>
+</section>
+</div>
+
+<div id="content"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+// --- Data ---
+let courses = JSON.parse(localStorage.getItem('courses')) || [];
+let users = JSON.parse(localStorage.getItem('users')) || {"admin":{password:"admin123",role:"admin"}};
+let completions = JSON.parse(localStorage.getItem('completions')) || {};
+let currentUser = null;
+
+// --- DOM ---
+const contentDiv=document.getElementById('content');
+const nav=document.getElementById('nav');
+const loginSection=document.getElementById('login-section');
+const homeTab=document.getElementById('home-tab');
+const adminTab=document.getElementById('admin-tab');
+const progressTab=document.getElementById('progress-tab');
+const logoutBtn=document.getElementById('logout-btn');
+
+// --- Navigation ---
+homeTab.addEventListener('click',e=>{e.preventDefault(); showHome();});
+adminTab.addEventListener('click',e=>{e.preventDefault(); showAdmin();});
+progressTab.addEventListener('click',e=>{e.preventDefault(); showProgress();});
+logoutBtn.addEventListener('click',e=>{e.preventDefault(); logout();});
+
+// --- Save ---
+function saveCourses(){ localStorage.setItem('courses',JSON.stringify(courses)); }
+function saveUsers(){ localStorage.setItem('users',JSON.stringify(users)); }
+function saveCompletions(){ localStorage.setItem('completions',JSON.stringify(completions)); }
+
+// --- Login/Register ---
+document.getElementById('login-btn').addEventListener('click',()=>{
+    const username=document.getElementById('username-input').value.trim();
+    const password=document.getElementById('password-input').value;
+    if(!username||!password){ alert("Enter username and password"); return;}
+    currentUser=username;
+    if(!users[username]){ users[username]={password:password,role:'user'}; alert('Registered new user!');}
+    else if(users[username].password!==password){ alert("Incorrect password"); return;}
+    saveUsers();
+    loginSection.style.display='none';
+    nav.style.display='flex';
+    showHome();
+});
+
+// --- Logout ---
+function logout(){ currentUser=null; nav.style.display='none'; loginSection.style.display='block'; contentDiv.innerHTML=''; }
+
+// --- Home ---
+function showHome(){
+    contentDiv.innerHTML='';
+    if(courses.length===0){ contentDiv.innerHTML="<p>No courses available.</p>"; return;}
+    courses.forEach(course=>{
+        const totalLessons = course.lessons.length;
+        const completedLessons = course.lessons.filter(l=>completions[`${currentUser}-${course.id}-${l.id}`]).length;
+        const percent = totalLessons ? Math.round((completedLessons/totalLessons)*100) : 0;
+        const div=document.createElement('section');
+        div.innerHTML=`<h2>${course.title}</h2>
+        <p>${course.description}</p>
+        <div class="progress-bar"><div class="progress-bar-fill" style="width:${percent}%"></div></div>
+        <p>Progress: ${percent}% (${completedLessons}/${totalLessons} lessons)</p>
+        <button onclick="showCourse(${course.id})">View Course</button>`;
+        contentDiv.appendChild(div);
+    });
+}
+
+// --- View Course ---
+function showCourse(courseId){
+    const course=courses.find(c=>c.id===courseId);
+    if(!course) return;
+    const totalLessons = course.lessons.length;
+    const completedLessons = course.lessons.filter(l=>completions[`${currentUser}-${course.id}-${l.id}`]).length;
+    const percent = totalLessons ? Math.round((completedLessons/totalLessons)*100) : 0;
+    contentDiv.innerHTML=`<section><h2>${course.title}</h2>
+        <div class="progress-bar"><div class="progress-bar-fill" style="width:${percent}%"></div></div>
+        <p>Progress: ${percent}% (${completedLessons}/${totalLessons} lessons completed)</p>
+    </section>`;
+
+    course.lessons.forEach(lesson=>{
+        const div=document.createElement('section');
+        const key=`${currentUser}-${course.id}-${lesson.id}`;
+        const completed=completions[key]?'completed':'';
+        div.innerHTML=`<h3 class="${completed}">${lesson.title}</h3>
+            <p>${lesson.content}</p>
+            ${lesson.media?renderMedia(lesson.media):''}`;
+        if(lesson.quiz && lesson.quiz.length>0){
+            lesson.quiz.forEach((q,i)=>{
+                const qdiv=document.createElement('div');
+                qdiv.className='quiz-question';
+                qdiv.innerHTML=`<strong>Q${i+1}: ${q.question}</strong><br>`;
+                q.options.forEach((opt,j)=>{
+                    qdiv.innerHTML+=`<label class="quiz-options"><input type="radio" name="quiz-${lesson.id}-${i}" value="${j}"> ${opt}</label>`;
+                });
+                div.appendChild(qdiv);
+            });
+            const submitBtn=document.createElement('button');
+            submitBtn.textContent='Submit Quiz';
+            submitBtn.onclick=()=>{checkQuiz(lesson,key,course.id);};
+            div.appendChild(submitBtn);
+        } else{
+            const toggleBtn=document.createElement('button');
+            toggleBtn.textContent=completed?'Mark Incomplete':'Mark Complete';
+            toggleBtn.onclick=()=>{toggleComplete(key,course.id,lesson.id);};
+            div.appendChild(toggleBtn);
+        }
+        contentDiv.appendChild(div);
+    });
+    if(completedLessons===totalLessons && totalLessons>0){
+        const certBtn=document.createElement('button');
+        certBtn.textContent="Generate Certificate";
+        certBtn.onclick=()=>{generateCertificate(course);};
+        contentDiv.appendChild(certBtn);
+    }
+    const backBtn=document.createElement('button'); backBtn.textContent="Back"; backBtn.onclick=showHome;
+    contentDiv.appendChild(backBtn);
+}
+
+// --- Quiz ---
+function checkQuiz(lesson,key,courseId){
+    let correct=true;
+    lesson.quiz.forEach((q,i)=>{
+        const selected=document.querySelector(`input[name="quiz-${lesson.id}-${i}"]:checked`);
+        if(!selected || parseInt(selected.value)!==q.answer){ correct=false; }
+    });
+    if(correct){ alert("All correct!"); completions[key]=true; saveCompletions(); showCourse(courseId);}
+    else{ alert("Some answers incorrect.");}
+}
+
+// --- Media ---
+function renderMedia(media){ 
+    if(!media) return ''; 
+    if(media.type==='video') return `<video controls src="${media.url}" class="media-preview"></video>`; 
+    if(media.type==='pdf') return `<embed src="${media.url}" type="application/pdf" width="100%" height="400px" class="media-preview">`;
+}
+
+// --- Toggle Complete ---
+function toggleComplete(key,courseId,lessonId){ completions[key]=!completions[key]; saveCompletions(); showCourse(courseId); }
+
+// --- Admin ---
+function showAdmin(){
+    if(users[currentUser].role!=='admin'){ alert("Admin only"); return;}
+    contentDiv.innerHTML=`
+    <section>
+    <h2>Admin Panel</h2>
+    <h3>Add Course</h3>
+    <form id="course-form">
+        <input type="text" id="course-title-input" placeholder="Course Title" required>
+        <textarea id="course-desc-input" placeholder="Description" required></textarea>
+        <button type="submit">Add Course</button>
+    </form>
+    <h3>Add Lesson</h3>
+    <form id="lesson-form">
+        <select id="lesson-course-select"></select>
+        <input type="text" id="lesson-title-input" placeholder="Lesson Title" required>
+        <textarea id="lesson-content-input" placeholder="Content" required></textarea>
+        <div id="lesson-media-container" class="drag-drop">Drag & Drop or Click to Upload Media (Video/PDF)</div>
+        <input type="file" id="lesson-media-input" accept="video/*,application/pdf" style="display:none;">
+        <div id="lesson-media-preview"></div>
+        <button type="submit">Add Lesson</button>
+    </form>
+    <div id="admin-courses"></div>
+    </section>`;
+    setupMediaDragDrop();
+    populateCourseSelect(); renderAdminCourses();
+
+    document.getElementById('course-form').onsubmit=e=>{ e.preventDefault();
+        const title=document.getElementById('course-title-input').value;
+        const desc=document.getElementById('course-desc-input').value;
+        courses.push({id:courses.length+1,title,description:desc,lessons:[]}); saveCourses(); renderAdminCourses(); populateCourseSelect(); e.target.reset();};
+
+    document.getElementById('lesson-form').onsubmit=e=>{ e.preventDefault();
+        const courseId=parseInt(document.getElementById('lesson-course-select').value);
+        const title=document.getElementById('lesson-title-input').value;
+        const content=document.getElementById('lesson-content-input').value;
+        const file=document.getElementById('lesson-media-input').files[0];
+        const course=courses.find(c=>c.id===courseId); if(!course) return;
+        let media=null;
+        if(file){ const reader=new FileReader(); reader.onload=function(ev){ media={url:ev.target.result,type:file.type.startsWith('video')?'video':'pdf'};
+            course.lessons.push({id:course.lessons.length+1,title,content,media,quiz:[]}); saveCourses(); renderAdminCourses(); e.target.reset(); editLessonQuizForm(course.id, course.lessons.length);}; reader.readAsDataURL(file);}
+        else{ course.lessons.push({id:course.lessons.length+1,title,content,media:null,quiz:[]}); saveCourses(); renderAdminCourses(); e.target.reset(); editLessonQuizForm(course.id, course.lessons.length);}
+    };
+}
+
+// --- Drag & Drop Media ---
+function setupMediaDragDrop(){
+    const container=document.getElementById('lesson-media-container');
+    const fileInput=document.getElementById('lesson-media-input');
+    const previewDiv=document.getElementById('lesson-media-preview');
+
+    container.addEventListener('click',()=>fileInput.click());
+    container.addEventListener('dragover',e=>{e.preventDefault(); container.classList.add('dragover');});
+    container.addEventListener('dragleave',e=>{e.preventDefault(); container.classList.remove('dragover');});
+    container.addEventListener('drop',e=>{e.preventDefault(); container.classList.remove('dragover'); fileInput.files=e.dataTransfer.files; showPreview();});
+    fileInput.addEventListener('change',showPreview);
+
+    function showPreview(){
+        const file=fileInput.files[0]; if(!file) return; const reader=new FileReader();
+        reader.onload=function(ev){
+            previewDiv.innerHTML='';
+            if(file.type.startsWith('video')) previewDiv.innerHTML=`<video controls src="${ev.target.result}" class="media-preview"></video>`;
+            else if(file.type==='application/pdf') previewDiv.innerHTML=`<embed src="${ev.target.result}" type="application/pdf" width="100%" height="300px" class="media-preview">`;
+        }
+        reader.readAsDataURL(file);
+    }
+}
+
+// --- Visual Quiz Editor ---
+function editLessonQuizForm(courseId,lessonId){
+    const course=courses.find(c=>c.id===courseId); const lesson=course.lessons.find(l=>l.id===lessonId);
+    const quizDiv=document.createElement('div'); quizDiv.innerHTML='<h4>Quiz Editor</h4>';
+    const questionsDiv=document.createElement('div'); quizDiv.appendChild(questionsDiv);
+    const addQBtn=document.createElement('button'); addQBtn.textContent='Add Question'; quizDiv.appendChild(addQBtn);
+    const saveBtn=document.createElement('button'); saveBtn.textContent='Save Quiz'; quizDiv.appendChild(saveBtn);
+
+    function renderQuestions(){
+        questionsDiv.innerHTML=''; lesson.quiz.forEach((q,i)=>{
+            const qBox=document.createElement('div'); qBox.className='quiz-question';
+            qBox.innerHTML=`<input type="text" value="${q.question}" placeholder="Question text">`;
+            q.options.forEach((opt,j)=>{
+                qBox.innerHTML+=`<label>Option <input type="text" value="${opt}"> <input type="radio" name="correct-${i}" ${j===q.answer?'checked':''}></label>`;
+            });
+            const addOptBtn=document.createElement('button'); addOptBtn.textContent='Add Option'; qBox.appendChild(addOptBtn);
+            addOptBtn.onclick=e=>{ e.preventDefault(); q.options.push("New Option"); renderQuestions(); };
+            const delQBtn=document.createElement('button'); delQBtn.textContent='Delete Question'; qBox.appendChild(delQBtn);
+            delQBtn.onclick=e=>{ e.preventDefault(); lesson.quiz.splice(i,1); renderQuestions(); };
+            questionsDiv.appendChild(qBox);
+        });
+    }
+    renderQuestions();
+
+    addQBtn.onclick=e=>{ e.preventDefault(); lesson.quiz.push({question:'New Question',options:['Option 1','Option 2'],answer:0}); renderQuestions(); };
+    saveBtn.onclick=e=>{ e.preventDefault();
+        lesson.quiz.forEach((q,i)=>{
+            const qBox=questionsDiv.children[i];
+            q.question=qBox.querySelector('input[type=text]').value;
+            q.options=Array.from(qBox.querySelectorAll('label input[type=text]')).map(input=>input.value);
+            q.answer=Array.from(qBox.querySelectorAll(`input[type=radio]`)).findIndex(r=>r.checked);
+        });
+        saveCourses(); alert('Quiz saved!'); renderAdminCourses();
+    };
+}
+
+// --- Admin Courses ---
+function renderAdminCourses(){
+    const div=document.getElementById('admin-courses'); if(!div) return; div.innerHTML='';
+    courses.forEach(c=>{
+        const section=document.createElement('section');
+        let lessonsHTML=c.lessons.map(l=>`<li>${l.title} ${l.media?"(Media)"} <button onclick="editLesson(${c.id},${l.id}); editLessonQuizForm(${c.id},${l.id})">Edit</button> <button onclick="deleteLesson(${c.id},${l.id})">Delete</button></li>`).join('');
+        section.innerHTML=`<h3>${c.title} <button onclick="editCourse(${c.id})">Edit</button> <button onclick="deleteCourse(${c.id})">Delete</button></h3>
+        <p>${c.description}</p><ul>${lessonsHTML}</ul>`; div.appendChild(section);
+    });
+}
+
+// --- Edit/Delete ---
+function editCourse(id){ const c=courses.find(c=>c.id===id); const t=prompt("Edit title",c.title); if(t)c.title=t; const d=prompt("Edit desc",c.description); if(d)c.description=d; saveCourses(); renderAdminCourses(); populateCourseSelect();}
+function deleteCourse(id){ if(!confirm("Delete?")) return; courses=courses.filter(c=>c.id!==id); saveCourses(); renderAdminCourses(); populateCourseSelect();}
+function editLesson(cid,lid){ const c=courses.find(c=>c.id===cid); const l=c.lessons.find(l=>l.id===lid); const t=prompt("Edit title",l.title); if(t)l.title=t; const d=prompt("Edit content",l.content); if(d)l.content=d; saveCourses(); renderAdminCourses();}
+function deleteLesson(cid,lid){ const c=courses.find(c=>c.id===cid); if(!confirm("Delete?")) return; c.lessons=c.lessons.filter(l=>l.id!==lid); saveCourses(); renderAdminCourses();}
+
+// --- Select ---
+function populateCourseSelect(){ const select=document.getElementById('lesson-course-select'); if(!select)return; select.innerHTML=''; courses.forEach(c=>{const opt=document.createElement('option'); opt.value=c.id; opt.textContent=c.title; select.appendChild(opt);});}
+
+// --- Progress ---
+function showProgress(){ if(users[currentUser].role!=='admin'){ alert("Admin only"); return;}
+    contentDiv.innerHTML='<section><h2>User Progress</h2></section>';
+    let html='<table><tr><th>User</th>'; courses.forEach(c=>html+=`<th>${c.title}</th>`); html+='</tr>';
+    Object.keys(users).forEach(u=>{ html+=`<tr><td>${u}</td>`; courses.forEach(c=>{ const total=c.lessons.length; const completed=c.lessons.filter(l=>completions[`${u}-${c.id}-${l.id}`]).length; const percent=total?Math.round((completed/total)*100):0; html+=`<td><div class="progress-bar"><div class="progress-bar-fill" style="width:${percent}%"></div></div>${percent}% (${completed}/${total})</td>`}); html+='</tr>';}); html+='</table>'; contentDiv.innerHTML+=html;}
+
+// --- Certificate ---
+function generateCertificate(course){ const { jsPDF }=window.jspdf; const doc=new jsPDF();
+doc.setFontSize(24); doc.text("Certificate of Completion",105,40,{align:"center"}); doc.setFontSize(18);
+doc.text(`Awarded to: ${currentUser}`,105,70,{align:"center"});
+doc.text(`For completing: ${course.title}`,105,90,{align:"center"});
+doc.text(`Date: ${new Date().toLocaleDateString()}`,105,110,{align:"center"});
+doc.save(`${course.title}_Certificate.pdf`);
+}
+</script>
+</body>
+</html>

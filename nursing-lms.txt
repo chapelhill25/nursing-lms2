@@ -1,0 +1,8 @@
+nursing-lms/
+│
+├── index.html       <- main LMS file (HTML we created)
+├── style.css        <- optional CSS file
+├── script.js        <- optional JS file (if separate)
+├── assets/          <- optional folder for images, PDFs, videos
+│   ├── image1.png
+│   └── certificate-template.pdf
